@@ -1,35 +1,49 @@
-# Municipios Pro — SDK & API de Cidades do Brasil & Distâncias
+# Municipios Pro — API de Municípios do Brasil e Distâncias
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Edge Latency](https://img.shields.io/badge/Latency-%3C1ms-10b981.svg)](https://ponte.ozpro.com.br)
-[![Municípios](https://img.shields.io/badge/Cidades-5.570%20IBGE-a855f7.svg)](https://ibge.gov.br)
+[![CI](https://github.com/clepta2/municipios-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/clepta2/municipios-pro/actions/workflows/ci.yml)
+[![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-yellow.svg)](#)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange.svg)](#)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/Version-1.0.0-informational.svg)](package.json)
 
-SDK e API Oficial contendo **todos os 5.570 municípios do Brasil**, coordenadas geodésicas, cálculo de distâncias em linha reta (Haversine), estimativa de trajeto rodoviário e precificação logística de frete na borda Cloudflare Edge (<1ms).
+API e SDK JavaScript (ES Modules) de municípios brasileiros (base IBGE), com busca por nome/UF, coordenadas, distância em linha reta (Haversine), estimativa rodoviária e estimativa de frete, rodando em Cloudflare Workers.
 
----
+Base publicada: `https://municipios-pro-api.maputo2.workers.dev`
 
-## 🚀 Uso Rápido
+## Acesso e antiabuso
+
+- Leitura pública **sem chave obrigatória**. Não há rota ponte.
+- API somente leitura: métodos de escrita retornam `405`.
+- Respostas de leitura usam cache (`Cache-Control: public, max-age=86400` e `ETag`); `GET /health` retorna `Cache-Control: no-store`.
+- Limite antiabuso por IP protege a cota; chave falsa/prefixo inventado não eleva limite.
+
+## Uso rápido
 
 ```bash
-npm install municipios-pro
+curl "https://municipios-pro-api.maputo2.workers.dev/health"
+curl "https://municipios-pro-api.maputo2.workers.dev/api/municipios/busca?q=sao%20paulo"
+curl "https://municipios-pro-api.maputo2.workers.dev/api/municipios?uf=SP&limit=2"
+curl "https://municipios-pro-api.maputo2.workers.dev/api/municipios/distancia?origem=3550308&destino=3304557"
 ```
 
-### Exemplo em JavaScript
-```javascript
-// 1. Consulta distância entre São Paulo e Rio de Janeiro
-const resp = await fetch('https://ponte.ozpro.com.br/api/municipios/distancia?origem=3550308&destino=3304557');
-const data = await resp.json();
+## Rotas principais
 
-console.log(`Distância em linha reta: ${data.distanciaKm} km`);
-console.log(`Estimativa rodoviária: ${data.estimativaRodoviaria.distanciaAproxKm} km`);
-```
+| Rota | Descrição |
+|---|---|
+| `GET /health` | Saúde do serviço (sem cache) |
+| `GET /api/municipios/busca?q=` | Busca município por nome |
+| `GET /api/municipios?uf=SP` | Lista municípios de uma UF |
+| `GET /api/municipios/ufs` | Lista as 27 UFs |
+| `GET /api/municipios/distancia?origem=&destino=` | Distância entre municípios (código IBGE) |
+| `GET /api/municipios/frete?origem=&destino=&peso=` | Estimativa de frete |
+| `GET /api/municipios/stats` | Estatísticas da base |
 
----
-
-## 🧪 Testes Unitários
+## Testes
 
 ```bash
 npm test
 ```
 
-Licença **MIT** &copy; 2026 Clepta Tech.
+## Licença
+
+MIT — ver [LICENSE](LICENSE). Copyright (c) 2026 clepta2 / OZPro.
