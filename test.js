@@ -36,7 +36,9 @@ assert(resDist.status === 200, 'Cálculo de distância responde 200 OK');
 const bodyDist = await resDist.json();
 const distKm = bodyDist.logistica.distanciaLinhaRetaKm;
 assert(distKm > 340 && distKm < 380, `Distância em linha reta compatível (~358km): ${distKm}km`);
-assert(bodyDist.logistica.distanciaRodoviariaKm > 400, 'Distância rodoviária calculada');
+assert(bodyDist.logistica.distanciaRodoviariaKm > 400, 'Distância rodoviária estimada calculada');
+assert(bodyDist.logistica.distanciaAproximada === true && bodyDist.logistica.estimativaRodoviaria.rotaReal === false, 'Estimativa rotulada como aproximada, sem rota real');
+assert(bodyDist.rota.provedor === 'estimativa-propria-haversine' && bodyDist.rota.coordenadas.length === 2 && bodyDist.rota.rodoviasPrincipais.length === 0, 'Rota é estimativa própria, sem trajeto nem rodovias inventadas');
 
 // 4. Teste de Listagem de UFs
 const reqUfs = new Request('https://api.test/api/municipios/ufs');
@@ -44,5 +46,9 @@ const resUfs = await worker.fetch(reqUfs);
 assert(resUfs.status === 200, 'Listagem de UFs responde 200 OK');
 const bodyUfs = await resUfs.json();
 assert(bodyUfs.total === 27, 'Total de 27 Unidades Federativas confirmadas');
+
+// 5. Somente leitura: escrita recusada
+const resPost = await worker.fetch(new Request('https://api.test/api/municipios/distancia?origem=3550308&destino=3304557', { method: 'POST' }));
+assert(resPost.status === 405, 'POST recusado com 405 (API somente leitura)');
 
 console.log(`\n🎉 Todos os ${pass} testes do MunicipiosPro passaram com 100% de sucesso!`);
