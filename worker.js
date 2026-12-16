@@ -13,8 +13,8 @@ import { GEO_MUNICIPIOS_IBGE, GEO_MUNICIPIOS_NOME } from './municipios_geo.js';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key',
+  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
   'Access-Control-Max-Age': '86400'
 };
 
@@ -191,6 +191,17 @@ function simularFreteELogistica(distanciaKm, { pesoKg = 1, valorMercadoria = 100
   return {
     distanciaLinhaRetaKm: distanciaKm,
     distanciaRodoviariaKm: distanciaRodoviaria,
+    distanciaRodoviariaEstimadaKm: distanciaRodoviaria,
+    estimativaRodoviaria: {
+      distanciaAproxKm: distanciaRodoviaria,
+      tempoEstimadoHoras: tempoViagemHoras,
+      metodo: 'haversine-x1.22',
+      aproximada: true,
+      rotaReal: false,
+      aviso: 'Estimativa aproximada a partir das coordenadas dos municípios (linha reta x 1,22). Não é trajeto rodoviário real nem preço fechado de frete.'
+    },
+    metodoDistancia: 'haversine-x1.22',
+    distanciaAproximada: true,
     tempoEstimadoHoras: tempoViagemHoras,
     pracasPedagioEstimadas: qtdPracasPedagio,
     custoPedagioEstimado: custoMedioPedagio,
@@ -225,82 +236,37 @@ function simularFreteELogistica(distanciaKm, { pesoKg = 1, valorMercadoria = 100
 }
 
 /**
- * Consulta a rota rodoviária real com geometria GeoJSON e rodovias via OSRM / OpenStreetMap
- * com fallback para interpolação geodésica em caso de instabilidade
+ * Estima a distância rodoviária só com as coordenadas próprias da base
+ * (linha reta Haversine x 1,22). Sem chamada externa em tempo de requisição:
+ * não é trajeto real, não lista rodovias e as coordenadas devolvidas são
+ * apenas origem e destino em linha reta.
  */
-async function obterRotaRodoviariaReal(lat1, lon1, lat2, lon2) {
-  try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${lon1},${lat1};${lon2},${lat2}?overview=full&geometries=geojson&steps=true`;
-    const resp = await fetch(url, {
-      headers: { 'User-Agent': 'OZPro-Route-Engine/1.0' }
-    });
-
-    if (resp.ok) {
-      const data = await resp.json();
-      if (data && data.routes && data.routes[0]) {
-        const r = data.routes[0];
-        const distanciaKm = parseFloat((r.distance / 1000).toFixed(1));
-        const duracaoMinutos = Math.round(r.duration / 60);
-        const horas = Math.floor(duracaoMinutos / 60);
-        const mins = duracaoMinutos % 60;
-        const duracaoTexto = horas > 0 ? `${horas}h ${mins}min` : `${mins} min`;
-
-        // Converte GeoJSON [lon, lat] para formato Leaflet [lat, lon]
-        const coordenadasLeaflet = (r.geometry.coordinates || []).map(([ln, lt]) => [lt, ln]);
-
-        const passos = [];
-        if (r.legs && r.legs[0] && Array.isArray(r.legs[0].steps)) {
-          for (const s of r.legs[0].steps) {
-            if (s.name && s.distance > 400) {
-              passos.push({
-                via: s.name,
-                distanciaKm: parseFloat((s.distance / 1000).toFixed(1)),
-                duracaoMinutos: parseFloat((s.duration / 60).toFixed(1))
-              });
-            }
-          }
-        }
-
-        const rodoviasPrincipais = [...new Set(passos.map(p => p.via).filter(Boolean))].slice(0, 10);
-
-        return {
-          sucesso: true,
-          provedor: 'osrm-openstreetmap-highways',
-          distanciaRodoviariaKm: distanciaKm,
-          duracaoMinutos,
-          duracaoTexto,
-          coordenadas: coordenadasLeaflet,
-          rodoviasPrincipais,
-          totalPontos: coordenadasLeaflet.length
-        };
-      }
-    }
-  } catch (_) {}
-
-  // Fallback Geodésico Inteligente (Arco suave entre as coordenadas)
+function estimarDistanciaRodoviaria(lat1, lon1, lat2, lon2) {
   const distHaversine = calcularDistanciaHaversine(lat1, lon1, lat2, lon2);
-  const distanciaRodoviaria = parseFloat((distHaversine * 1.22).toFixed(1));
-  const tempoViagemHoras = parseFloat((distanciaRodoviaria / 75).toFixed(1));
-
-  const coordenadasInterpoladas = [];
-  const PONTOS = 25;
-  for (let i = 0; i <= PONTOS; i++) {
-    const f = i / PONTOS;
-    const lat = lat1 + (lat2 - lat1) * f;
-    const lon = lon1 + (lon2 - lon1) * f;
-    const arcOffset = Math.sin(f * Math.PI) * 0.04;
-    coordenadasInterpoladas.push([parseFloat((lat + arcOffset).toFixed(4)), parseFloat(lon.toFixed(4))]);
-  }
-
+  const distanciaEstimada = parseFloat((distHaversine * 1.22).toFixed(1));
+  const tempoViagemHoras = parseFloat((distanciaEstimada / 75).toFixed(1));
+  const duracaoMinutos = Math.round(tempoViagemHoras * 60);
+  const horas = Math.floor(duracaoMinutos / 60);
+  const mins = duracaoMinutos % 60;
+  const duracaoTexto = horas > 0 ? `~${horas}h ${mins}min` : `~${mins} min`;
   return {
     sucesso: true,
-    provedor: 'geodesico-haversine-estimado',
-    distanciaRodoviariaKm: distanciaRodoviaria,
-    duracaoMinutos: Math.round(tempoViagemHoras * 60),
-    duracaoTexto: `~${tempoViagemHoras} h`,
-    coordenadas: coordenadasInterpoladas,
-    rodoviasPrincipais: ['Malha Rodoviária Nacional'],
-    totalPontos: coordenadasInterpoladas.length
+    provedor: 'estimativa-propria-haversine',
+    tipo: 'estimativa-geodesica',
+    rotaReal: false,
+    aproximada: true,
+    metodo: 'haversine-x1.22',
+    fatorSinuosidade: 1.22,
+    distanciaLinhaRetaKm: distHaversine,
+    distanciaRodoviariaKm: distanciaEstimada,
+    distanciaRodoviariaEstimadaKm: distanciaEstimada,
+    duracaoMinutos,
+    duracaoTexto,
+    coordenadas: [[lat1, lon1], [lat2, lon2]],
+    coordenadasTipo: 'linha-reta-origem-destino',
+    rodoviasPrincipais: [],
+    totalPontos: 2,
+    aviso: 'Estimativa aproximada a partir das coordenadas próprias dos municípios (linha reta x 1,22). Não é trajeto rodoviário real, não lista rodovias e não é preço fechado de frete.'
   };
 }
 
@@ -325,7 +291,7 @@ function checkRateLimit(ipOrKey, limit = 60, windowMs = 60000) {
   return { ok: true, remaining: limit - entry.count, resetAt: entry.resetAt };
 }
 
-export default {
+const worker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/$/, '') || '/';
@@ -334,34 +300,30 @@ export default {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
-    const authHeader = request.headers.get('Authorization') || request.headers.get('x-api-key') || '';
-    const cleanKey = authHeader.replace(/^Bearer\s+/i, '').trim();
-    const hasApiKey = Boolean(
-      cleanKey && (
-        cleanKey.startsWith('mun_live_') || 
-        cleanKey.startsWith('mun_pro_') || 
-        cleanKey.startsWith('mun_master_') || 
-        cleanKey.startsWith('pnt_live_') ||
-        (env && (env.API_KEY === cleanKey || env.PRO_KEY === cleanKey))
-      ) && cleanKey.length >= 16
-    );
     const clientIp = request.headers.get('cf-connecting-ip') || '127.0.0.1';
-    const maxReqs = hasApiKey ? 300 : 60;
-    const rl = checkRateLimit(hasApiKey ? cleanKey : clientIp, maxReqs);
-    if (!rl.ok && path !== '/health' && path !== '/status') {
+    const rl = checkRateLimit(clientIp, 60);
+    if (!rl.ok && path !== '/health') {
       return new Response(JSON.stringify({ ok: false, error: 'Rate limit excedido.' }), {
         status: 429,
-        headers: { 'Content-Type': 'application/json', ...CORS_HEADERS }
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': String(Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000))), 'X-RateLimit-Limit': '60', 'X-RateLimit-Remaining': '0', ...CORS_HEADERS }
+      });
+    }
+
+    if (path === '/health') {
+      return new Response(JSON.stringify({ ok: true, servico: 'municipios-pro-api' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS_HEADERS }
       });
     }
 
     // 1. Busca e Autocomplete Textual de Municípios (/api/municipios/busca)
     if (path === '/api/municipios/busca' || path === '/api/cidades/busca') {
-      const q = url.searchParams.get('q') || url.searchParams.get('termo') || url.searchParams.get('query') || '';
-      const limite = Math.min(50, parseInt(url.searchParams.get('limit') || '15', 10));
+      const q = (url.searchParams.get('q') || url.searchParams.get('termo') || url.searchParams.get('query') || '').trim();
+      const limiteRaw = parseInt(url.searchParams.get('limit') || '15', 10);
+      const limite = Number.isFinite(limiteRaw) ? Math.min(50, Math.max(1, limiteRaw)) : 15;
 
-      if (!q.trim()) {
-        return new Response(JSON.stringify({ ok: false, erro: 'Informe o termo de busca "q". Ex: /api/municipios/busca?q=santos' }), {
+      if (q.length < 2 || q.length > 80 || normalizarTexto(q).replace(/[^a-z0-9]/g, '').length < 2) {
+        return new Response(JSON.stringify({ ok: false, erro: 'Informe o termo de busca "q" com 2 a 80 caracteres. Ex: /api/municipios/busca?q=santos' }), {
           status: 400,
           headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS }
         });
@@ -385,10 +347,12 @@ export default {
             longitude: dados[1],
             isCapital: CAPITAIS_IBGE.has(ibge)
           });
-          if (resultados.length >= limite) break;
         }
       }
 
+      const rank = (r) => { const n = normalizarTexto(r.nome); return n === qNorm ? 0 : (n.startsWith(qNorm) ? 1 : 2); };
+      resultados.sort((a, b) => rank(a) - rank(b) || a.nome.localeCompare(b.nome));
+      resultados.splice(limite);
       return new Response(JSON.stringify({
         ok: true,
         termo: q,
@@ -408,10 +372,12 @@ export default {
     if (path === '/api/municipios/distancia' || path === '/api/distancia' || path === '/api/municipios/frete' || path === '/api/municipios/rota') {
       const origemParam = url.searchParams.get('origem') || url.searchParams.get('de') || '';
       const destinoParam = url.searchParams.get('destino') || url.searchParams.get('para') || '';
-      const pesoKg = parseFloat(url.searchParams.get('peso') || '1');
-      const valorMercadoria = parseFloat(url.searchParams.get('valor') || '100');
+      const pesoRaw = parseFloat(url.searchParams.get('peso') || '1');
+      const valorRaw = parseFloat(url.searchParams.get('valor') || '100');
+      const pesoKg = Number.isFinite(pesoRaw) ? Math.min(1000, Math.max(0.1, pesoRaw)) : 1;
+      const valorMercadoria = Number.isFinite(valorRaw) ? Math.min(1000000, Math.max(0, valorRaw)) : 100;
 
-      if (!origemParam || !destinoParam) {
+      if (!origemParam || !destinoParam || origemParam.length > 80 || destinoParam.length > 80) {
         return new Response(JSON.stringify({
           ok: false,
           erro: 'Informe "origem" e "destino" (códigos IBGE ou nomes de cidades). Ex: /api/municipios/distancia?origem=Santos,SP&destino=Campinas,SP'
@@ -441,14 +407,9 @@ export default {
       const distHaversine = calcularDistanciaHaversine(origem.latitude, origem.longitude, destino.latitude, destino.longitude);
       const logistica = simularFreteELogistica(distHaversine, { pesoKg, valorMercadoria });
 
-      // Obtém o traçado rodoviário e rodovias reais
-      const rotaRodoviaria = await obterRotaRodoviariaReal(origem.latitude, origem.longitude, destino.latitude, destino.longitude);
-
-      // Se a rota rodoviária oficial foi obtida, ajusta a quilometragem para a da estrada real
-      if (rotaRodoviaria && rotaRodoviaria.distanciaRodoviariaKm) {
-        logistica.distanciaRodoviariaKm = rotaRodoviaria.distanciaRodoviariaKm;
-        logistica.tempoEstimadoTexto = rotaRodoviaria.duracaoTexto;
-      }
+      // Estimativa local, sem chamada externa (ver estimarDistanciaRodoviaria)
+      const rotaRodoviaria = estimarDistanciaRodoviaria(origem.latitude, origem.longitude, destino.latitude, destino.longitude);
+      logistica.tempoEstimadoTexto = rotaRodoviaria.duracaoTexto;
 
       return new Response(JSON.stringify({
         ok: true,
@@ -472,7 +433,13 @@ export default {
     const ufFiltro = (url.searchParams.get('uf') || '').toUpperCase();
     const dddFiltro = url.searchParams.get('ddd') || '';
 
-    if (ufFiltro || dddFiltro) {
+    if ((ufFiltro || dddFiltro) && (path === '/api/municipios' || path === '/api/cidades')) {
+      if ((ufFiltro && !NOMES_UFS[ufFiltro]) || (dddFiltro && !/^\d{2}$/.test(dddFiltro))) {
+        return new Response(JSON.stringify({ ok: false, erro: 'Filtro invalido: uf deve ser uma sigla valida e ddd dois digitos.' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS_HEADERS }
+        });
+      }
       const mapa = getMapaIbgeParaNome();
       const cidades = [];
 
@@ -523,8 +490,9 @@ export default {
     }
 
     // 4. Consulta de um Município Específico por Código IBGE
-    const matches = path.match(/^\/api\/municipios\/(\d{7})/);
-    const ibgeQuery = matches ? matches[1] : (url.searchParams.get('ibge') || '').replace(/\D/g, '');
+    const matches = path.match(/^\/api\/municipios\/(\d{7})$/);
+    const ibgeRaw = url.searchParams.get('ibge') || '';
+    const ibgeQuery = matches ? matches[1] : (/^\d{7}$/.test(ibgeRaw) ? ibgeRaw : '');
 
     if (ibgeQuery) {
       const ponto = resolverPontoMunicipio(ibgeQuery);
@@ -549,6 +517,7 @@ export default {
         totalCapitais: CAPITAIS_IBGE.size,
         fonte: 'IBGE / CNEFE 2022',
         algoritmo: 'Haversine Great-Circle Distance',
+        distanciaRodoviaria: 'estimativa aproximada haversine x1.22, calculada na propria API sem chamada externa; nao e trajeto real',
         latencia: 'sub-1ms RAM',
         rotas: {
           busca: '/api/municipios/busca?q=santos',
@@ -559,7 +528,7 @@ export default {
         }
       }, null, 2), {
         status: 200,
-        headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS }
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300, s-maxage=300', ...CORS_HEADERS }
       });
     }
 
@@ -576,5 +545,95 @@ export default {
       status: 404,
       headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS }
     });
+  }
+};
+
+// Antiabuso: público somente leitura, sem chave, cache de borda com ETag.
+const CACHE_PARAMS = {
+  '/api/municipios/busca': ['q', 'termo', 'query', 'limit'],
+  '/api/cidades/busca': ['q', 'termo', 'query', 'limit'],
+  '/api/municipios/distancia': ['origem', 'de', 'destino', 'para', 'peso', 'valor'],
+  '/api/distancia': ['origem', 'de', 'destino', 'para', 'peso', 'valor'],
+  '/api/municipios/frete': ['origem', 'de', 'destino', 'para', 'peso', 'valor'],
+  '/api/municipios/rota': ['origem', 'de', 'destino', 'para', 'peso', 'valor'],
+  '/api/municipios': ['uf', 'ddd', 'ibge'],
+  '/api/cidades': ['uf', 'ddd']
+};
+function cacheKeyUrl(url) {
+  const path = url.pathname.replace(/\/$/, '') || '/';
+  const allowed = CACHE_PARAMS[path];
+  const clean = new URL(url.origin + path);
+  if (allowed) {
+    for (const k of allowed) {
+      const v = url.searchParams.get(k);
+      if (v !== null) clean.searchParams.set(k, v.trim().toLowerCase());
+    }
+  } else if (/^\/api\/municipios\/\d{7}$/.test(path) || ['/api/municipios/ufs', '/ufs', '/estados', '/api/municipios/stats', '/api/municipios/status'].includes(path)) {
+    // sem parâmetros relevantes
+  } else {
+    return null;
+  }
+  clean.searchParams.set('__v', 'v2-20261215');
+  return clean.toString();
+}
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response(JSON.stringify({ ok: false, erro: 'Metodo nao permitido. API publica somente leitura: use GET.' }), {
+        status: 405,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Allow': 'GET, HEAD, OPTIONS', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...CORS_HEADERS }
+      });
+    }
+    const key = cacheKeyUrl(url);
+    const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null;
+    if (cache && key && request.method === 'GET') {
+      const hit = await cache.match(key);
+      if (hit) {
+        const headers = new Headers(hit.headers);
+        headers.set('X-Cache', 'HIT');
+        const etag = headers.get('ETag');
+        const inm = request.headers.get('If-None-Match');
+        if (etag && inm && (inm.trim() === '*' || inm.includes(etag))) {
+          return new Response(null, { status: 304, headers });
+        }
+        return new Response(hit.body, { status: hit.status, headers });
+      }
+    }
+    const inner = await worker.fetch(request, env, ctx);
+    const headers = new Headers(inner.headers);
+    headers.set('X-Content-Type-Options', 'nosniff');
+    if (inner.status >= 400) headers.set('Cache-Control', 'no-store');
+    const bodyText = await inner.text();
+    let etag = null;
+    if (inner.status === 200 && key) {
+      etag = '"' + (await sha256Hex(bodyText)).slice(0, 32) + '"';
+      headers.set('ETag', etag);
+      if (!headers.get('Cache-Control')) headers.set('Cache-Control', 'public, max-age=86400, s-maxage=604800');
+    }
+    const inm = request.headers.get('If-None-Match');
+    if (etag && inm && (inm.trim() === '*' || inm.includes(etag))) {
+      headers.set('X-Cache', 'MISS');
+      return new Response(null, { status: 304, headers });
+    }
+    if (cache && key && inner.status === 200 && request.method === 'GET' && (headers.get('Cache-Control') || '').includes('public')) {
+      const storeHeaders = new Headers(headers);
+      storeHeaders.delete('X-Cache');
+      const toStore = new Response(bodyText, { status: 200, headers: storeHeaders });
+      if (ctx && ctx.waitUntil) ctx.waitUntil(cache.put(key, toStore)); else await cache.put(key, toStore);
+      headers.set('X-Cache', 'MISS');
+    }
+    if (request.method === 'HEAD') {
+      headers.set('Content-Length', String(new TextEncoder().encode(bodyText).length));
+      return new Response(null, { status: inner.status, headers });
+    }
+    return new Response(bodyText, { status: inner.status, headers });
   }
 };

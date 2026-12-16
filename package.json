@@ -2,7 +2,7 @@
   "name": "municipios-pro",
   "version": "1.0.0",
   "type": "module",
-  "description": "SDK e API Oficial de Municípios do Brasil (5.570 Cidades IBGE), Cálculo de Distâncias Haversine, Trajeto Rodoviário e Estimativa de Frete na borda Cloudflare Edge Anycast (<1ms).",
+  "description": "SDK e API de municípios do Brasil (base IBGE), busca, coordenadas, distância Haversine, estimativa rodoviária aproximada e frete em Cloudflare Workers, leitura sem chave com limite por IP.",
   "main": "municipios-pro.js",
   "module": "municipios-pro.js",
   "types": "types/index.d.ts",
