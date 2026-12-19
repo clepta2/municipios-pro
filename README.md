@@ -3,7 +3,7 @@
 [![CI](https://github.com/clepta2/municipios-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/clepta2/municipios-pro/actions/workflows/ci.yml)
 [![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-yellow.svg)](#)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange.svg)](#)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: Proprietary](https://img.shields.io/badge/License-Propriet%C3%A1ria-red.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/Version-1.0.0-informational.svg)](package.json)
 
 API e SDK JavaScript (ES Modules) de municípios brasileiros (base IBGE), com busca por nome/UF, coordenadas, distância em linha reta (Haversine), estimativa rodoviária aproximada (linha reta × 1,22, rotulada como estimativa — sem trajeto real nem serviço externo de rotas) e estimativa de frete, rodando em Cloudflare Workers.
@@ -46,4 +46,4 @@ npm test
 
 ## Licença
 
-MIT — ver [LICENSE](LICENSE). Copyright (c) 2026 clepta2.
+Proprietária — todos os direitos reservados. Veja [LICENSE](LICENSE). Copyright (c) 2026 clepta2.
